@@ -181,6 +181,10 @@ manifest.json        Plugin id (`toolbox`) / name (`Toolbox`) / minAppVersion (1
 - `serializeTaskBlock(input, notes?)` → a brand-new task's line plus its note
   lines (same indentation rule as `addChildTaskLine`'s `notes`), so a
   top-level task can be appended to the file with notes attached in one write.
+- `serializeTemplateSteps(steps, parentIndent)` → a task template's flat
+  `TemplateStep { text, depth }[]` as plain `- [ ]` subtask lines under a task
+  (4 spaces per level; blank steps dropped, depth jumps clamped). `createTask`
+  appends them after the new task's notes in the same write.
 - `collectTags(tasks)` → unique tags in first-seen order.
 - The `🔁` **token** is owned here: `recurrence` on `Task`/`TaskInput` holds the
   raw rule text; its *meaning* is `recurrence.ts`'s job, not this file's.
@@ -243,6 +247,11 @@ manifest.json        Plugin id (`toolbox`) / name (`Toolbox`) / minAppVersion (1
   `newOrgId()` mints ids. `TIMESHEET_ORG_COLORS` is the default palette.
 - `ActiveTimer`: persisted timer state (`org`, `startTime`, `breakStart`, `breaks[]`).
 - `SectionConfig`: `id`, `name`, `tag`, `sort`, `collapsedByDefault`.
+- `TaskTemplate`: `id`, `name`, `tag` (default, may be ""), `priority`
+  (default), `steps: TemplateStep[]`. Stored in `settings.taskTemplates`,
+  edited in the settings tab's **Task templates** block (`renderTemplateSetting`:
+  per-step text, indent/outdent (moves the step's subtree with it), reorder,
+  delete; `normaliseStepDepths` keeps the tree valid after moves).
 - `SortOrder`: `due | priority-due | priority | file`.
 - `TasksSettingTab`: native settings UI to edit the file path and manage
   sections (add / remove / reorder / rename / retag / sort / default collapse),
@@ -304,7 +313,9 @@ manifest.json        Plugin id (`toolbox`) / name (`Toolbox`) / minAppVersion (1
   (state persisted per task), a `done/total` progress badge, and a note
   indicator. Structural writes go through `applyStructural` (re-read → locate by
   raw → pure edit → write).
-- `TaskFormModal` is the quick add form (also used for "add subtask"). Both
+- `TaskFormModal` is the quick add form (also used for "add subtask"). For a
+  new top-level task it shows a **Template** dropdown when templates exist;
+  picking one pre-fills its tag/priority and passes its steps to `createTask`. Both
   flows include a **notes** textarea (passed through to `createTask`/
   `addSubtask` and written via `serializeTaskBlock`/`addChildTaskLine`'s
   `notes` argument) and an **"Add & open"** secondary button that creates the

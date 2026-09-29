@@ -4465,6 +4465,27 @@ function serializeTaskBlock(input, notes) {
   const line = serializeTask(input);
   return [line, ...noteLinesFor((_a = input.indent) != null ? _a : "", notes != null ? notes : "")];
 }
+function serializeTemplateSteps(steps, parentIndent) {
+  const out = [];
+  let prevDepth = -1;
+  for (const step of steps) {
+    const text = step.text.trim();
+    if (!text)
+      continue;
+    const depth = Math.max(0, Math.min(Math.floor(step.depth) || 0, prevDepth + 1));
+    prevDepth = depth;
+    out.push(
+      serializeTask({
+        indent: parentIndent + "    ".repeat(depth + 1),
+        description: text,
+        tags: [],
+        due: null,
+        priority: "normal"
+      })
+    );
+  }
+  return out;
+}
 function collectTags(tasks) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
@@ -5166,6 +5187,7 @@ var COMPLETED_KEY = "__completed__";
 var DEFAULT_SETTINGS = {
   tasksFilePath: "tasks.md",
   sections: [],
+  taskTemplates: [],
   recentTags: [],
   collapseState: {},
   activeView: VIEW_ALL,
@@ -5194,6 +5216,9 @@ var DEFAULT_SETTINGS = {
 };
 function newSectionId() {
   return "sec-" + Math.random().toString(36).slice(2, 9);
+}
+function newTemplateId() {
+  return "tpl-" + Math.random().toString(36).slice(2, 9);
 }
 function newCalendarId() {
   return "cal-" + Math.random().toString(36).slice(2, 9);
@@ -5264,6 +5289,27 @@ var TasksSettingTab = class extends import_obsidian.PluginSettingTab {
         });
         await this.plugin.saveSettings();
         this.plugin.refreshViews();
+        this.display();
+      })
+    );
+    containerEl.createEl("h3", { text: "Task templates" });
+    containerEl.createEl("p", {
+      text: "Task types you create often, with their subtasks built in. Pick one in the Add task form and its steps are written underneath as ordinary subtasks. Editing a template never changes tasks already created from it.",
+      cls: "setting-item-description"
+    });
+    this.plugin.settings.taskTemplates.forEach((tpl, index) => {
+      this.renderTemplateSetting(containerEl, tpl, index);
+    });
+    new import_obsidian.Setting(containerEl).addButton(
+      (btn) => btn.setButtonText("Add template").setCta().onClick(async () => {
+        this.plugin.settings.taskTemplates.push({
+          id: newTemplateId(),
+          name: "New template",
+          tag: "",
+          priority: "normal",
+          steps: [{ text: "", depth: 0 }]
+        });
+        await this.plugin.saveSettings();
         this.display();
       })
     );
@@ -5456,6 +5502,115 @@ var TasksSettingTab = class extends import_obsidian.PluginSettingTab {
       })
     );
   }
+  renderTemplateSetting(containerEl, tpl, index) {
+    const wrapper = containerEl.createDiv({ cls: "tasks-section-setting" });
+    const templates = this.plugin.settings.taskTemplates;
+    const save = async (redraw = false) => {
+      await this.plugin.saveSettings();
+      if (redraw)
+        this.display();
+    };
+    new import_obsidian.Setting(wrapper).setName(`Template ${index + 1}`).addExtraButton(
+      (btn) => btn.setIcon("chevron-up").setTooltip("Move up").setDisabled(index === 0).onClick(async () => {
+        templates.splice(index - 1, 0, ...templates.splice(index, 1));
+        await save(true);
+      })
+    ).addExtraButton(
+      (btn) => btn.setIcon("chevron-down").setTooltip("Move down").setDisabled(index === templates.length - 1).onClick(async () => {
+        templates.splice(index + 1, 0, ...templates.splice(index, 1));
+        await save(true);
+      })
+    ).addExtraButton(
+      (btn) => btn.setIcon("trash-2").setTooltip("Delete template").onClick(async () => {
+        templates.splice(index, 1);
+        await save(true);
+      })
+    );
+    new import_obsidian.Setting(wrapper).setName("Name").addText(
+      (text) => text.setValue(tpl.name).onChange(async (value) => {
+        tpl.name = value;
+        await save();
+      })
+    );
+    new import_obsidian.Setting(wrapper).setName("Default tag").setDesc("Pre-filled on the new task. Leave blank for none. Include the leading '#'.").addText(
+      (text) => text.setPlaceholder("#work").setValue(tpl.tag).onChange(async (value) => {
+        let v = value.trim();
+        if (v && !v.startsWith("#"))
+          v = "#" + v;
+        tpl.tag = v;
+        await save();
+      })
+    );
+    new import_obsidian.Setting(wrapper).setName("Default priority").addDropdown((dd) => {
+      dd.addOption("normal", "None");
+      dd.addOption("highest", "\u{1F53A} Highest");
+      dd.addOption("high", "\u23EB High");
+      dd.addOption("medium", "\u{1F53C} Medium");
+      dd.addOption("low", "\u{1F53D} Low");
+      dd.addOption("lowest", "\u23EC Lowest");
+      dd.setValue(tpl.priority).onChange(async (value) => {
+        tpl.priority = value;
+        await save();
+      });
+    });
+    wrapper.createEl("div", { text: "Subtasks", cls: "setting-item-name tasks-template-steps-label" });
+    const stepsEl = wrapper.createDiv({ cls: "tasks-template-steps" });
+    tpl.steps.forEach((step, i) => {
+      const maxDepth = i === 0 ? 0 : tpl.steps[i - 1].depth + 1;
+      const row = new import_obsidian.Setting(stepsEl).addText((text) => {
+        text.setPlaceholder("Step").setValue(step.text).onChange(async (value) => {
+          step.text = value;
+          await save();
+        });
+      });
+      row.settingEl.addClass("tasks-template-step");
+      row.settingEl.style.paddingLeft = `${step.depth * 24}px`;
+      row.addExtraButton(
+        (btn) => btn.setIcon("arrow-left").setTooltip("Outdent").setDisabled(step.depth === 0).onClick(async () => {
+          const from = step.depth;
+          step.depth--;
+          for (let j = i + 1; j < tpl.steps.length && tpl.steps[j].depth > from; j++) {
+            tpl.steps[j].depth--;
+          }
+          await save(true);
+        })
+      ).addExtraButton(
+        (btn) => btn.setIcon("arrow-right").setTooltip("Indent").setDisabled(step.depth >= maxDepth).onClick(async () => {
+          const from = step.depth;
+          step.depth++;
+          for (let j = i + 1; j < tpl.steps.length && tpl.steps[j].depth > from; j++) {
+            tpl.steps[j].depth++;
+          }
+          await save(true);
+        })
+      ).addExtraButton(
+        (btn) => btn.setIcon("chevron-up").setTooltip("Move up").setDisabled(i === 0).onClick(async () => {
+          tpl.steps.splice(i - 1, 0, ...tpl.steps.splice(i, 1));
+          normaliseStepDepths(tpl.steps);
+          await save(true);
+        })
+      ).addExtraButton(
+        (btn) => btn.setIcon("chevron-down").setTooltip("Move down").setDisabled(i === tpl.steps.length - 1).onClick(async () => {
+          tpl.steps.splice(i + 1, 0, ...tpl.steps.splice(i, 1));
+          normaliseStepDepths(tpl.steps);
+          await save(true);
+        })
+      ).addExtraButton(
+        (btn) => btn.setIcon("trash-2").setTooltip("Delete step").onClick(async () => {
+          tpl.steps.splice(i, 1);
+          normaliseStepDepths(tpl.steps);
+          await save(true);
+        })
+      );
+    });
+    new import_obsidian.Setting(wrapper).addButton(
+      (btn) => btn.setButtonText("Add step").onClick(async () => {
+        const last2 = tpl.steps[tpl.steps.length - 1];
+        tpl.steps.push({ text: "", depth: last2 ? last2.depth : 0 });
+        await save(true);
+      })
+    );
+  }
   renderCalendarSetting(containerEl, cal, index) {
     const wrapper = containerEl.createDiv({ cls: "tasks-section-setting" });
     new import_obsidian.Setting(wrapper).setName(`Calendar ${index + 1}`).addExtraButton(
@@ -5579,6 +5734,13 @@ var TasksSettingTab = class extends import_obsidian.PluginSettingTab {
     this.display();
   }
 };
+function normaliseStepDepths(steps) {
+  let prev = -1;
+  for (const step of steps) {
+    step.depth = Math.max(0, Math.min(step.depth, prev + 1));
+    prev = step.depth;
+  }
+}
 function touchRecentTag(settings, tag) {
   if (!tag)
     return;
@@ -7393,27 +7555,29 @@ var TasksView = class extends import_obsidian4.ItemView {
       "Add task",
       this.allTags,
       null,
-      async (input, notes) => {
-        await this.createTask(input, notes);
+      async (input, notes, steps) => {
+        await this.createTask(input, notes, steps);
       },
       prefillTag,
       {
         label: "Add & open",
         tooltip: "Create the task and open it to add notes and subtasks",
-        handler: async (input, notes) => {
-          const task = await this.createTask(input, notes);
+        handler: async (input, notes, steps) => {
+          const task = await this.createTask(input, notes, steps);
           if (task)
             this.openDetail(task);
         }
-      }
+      },
+      this.plugin.settings.taskTemplates
     ).open();
   }
   /**
-   * Append a new top-level task (plus its note lines, when given), refresh,
+   * Append a new top-level task (plus its note lines and any template subtask
+   * lines, when given — in one write, notes before subtasks), refresh,
    * and return the freshly parsed Task (located by its serialised line) so
    * callers can open it for further editing.
    */
-  async createTask(input, notes) {
+  async createTask(input, notes, steps = []) {
     const block = serializeTaskBlock(
       {
         indent: "",
@@ -7428,6 +7592,7 @@ var TasksView = class extends import_obsidian4.ItemView {
       notes
     );
     const line = block[0];
+    block.push(...serializeTemplateSteps(steps, ""));
     await this.appendLine(block.join("\n"));
     for (const tag of input.tags)
       touchRecentTag(this.plugin.settings, tag);
@@ -7777,9 +7942,10 @@ function buildRecurrenceSetting(contentEl, initial, getCurrentDue, onChange) {
   renderSub();
 }
 var TaskFormModal = class extends import_obsidian4.Modal {
-  constructor(view, titleText, knownTags, initial, onSubmit, prefillTag, secondary) {
+  constructor(view, titleText, knownTags, initial, onSubmit, prefillTag, secondary, templates = []) {
     var _a, _b;
     super(view.app);
+    this.template = null;
     this.description = "";
     this.tag = "";
     this.due = null;
@@ -7792,6 +7958,7 @@ var TaskFormModal = class extends import_obsidian4.Modal {
     this.initial = initial;
     this.onSubmit = onSubmit;
     this.secondary = secondary != null ? secondary : null;
+    this.templates = initial ? [] : templates;
     if (initial) {
       this.description = initial.description;
       this.tag = (_a = initial.tags[0]) != null ? _a : "";
@@ -7807,6 +7974,25 @@ var TaskFormModal = class extends import_obsidian4.Modal {
     contentEl.empty();
     contentEl.addClass("tasks-form-modal");
     contentEl.createEl("h3", { text: this.titleText });
+    if (this.templates.length) {
+      const count = this.template ? serializeTemplateSteps(this.template.steps, "").length : 0;
+      new import_obsidian4.Setting(contentEl).setName("Template").setDesc(this.template ? `Adds ${count} subtask${count === 1 ? "" : "s"}` : "").addDropdown((dd) => {
+        var _a, _b;
+        dd.addOption("", "None");
+        for (const t of this.templates)
+          dd.addOption(t.id, t.name || "Untitled");
+        dd.setValue((_b = (_a = this.template) == null ? void 0 : _a.id) != null ? _b : "");
+        dd.onChange((id) => {
+          var _a2, _b2;
+          this.template = (_a2 = this.templates.find((t) => t.id === id)) != null ? _a2 : null;
+          if ((_b2 = this.template) == null ? void 0 : _b2.tag)
+            this.tag = this.template.tag;
+          if (this.template && this.template.priority !== "normal")
+            this.priority = this.template.priority;
+          this.onOpen();
+        });
+      });
+    }
     new import_obsidian4.Setting(contentEl).setName("Description").addText((text) => {
       text.setValue(this.description).onChange((v) => this.description = v);
       text.inputEl.classList.add("tasks-form-description");
@@ -7908,20 +8094,22 @@ var TaskFormModal = class extends import_obsidian4.Modal {
     };
   }
   async submit() {
+    var _a, _b;
     const input = this.collectInput();
     if (!input)
       return;
     this.close();
-    await this.onSubmit(input, this.notes);
+    await this.onSubmit(input, this.notes, (_b = (_a = this.template) == null ? void 0 : _a.steps) != null ? _b : []);
   }
   async submitSecondary() {
+    var _a, _b;
     if (!this.secondary)
       return;
     const input = this.collectInput();
     if (!input)
       return;
     this.close();
-    await this.secondary.handler(input, this.notes);
+    await this.secondary.handler(input, this.notes, (_b = (_a = this.template) == null ? void 0 : _a.steps) != null ? _b : []);
   }
   onClose() {
     this.contentEl.empty();

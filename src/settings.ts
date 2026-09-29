@@ -9,7 +9,7 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type TasksPlugin from "./main";
 import { SORT_ORDER_LABELS, VIEW_ALL } from "@toolbox/task-core";
-import type { SortOrder, ViewId } from "@toolbox/task-core";
+import type { SortOrder, ViewId, Priority, TemplateStep } from "@toolbox/task-core";
 
 // The sort-order vocabulary is owned by task-core (shared with the app). Re-export
 // so existing plugin imports of `SortOrder` / `SORT_ORDER_LABELS` from settings
@@ -36,6 +36,21 @@ export interface SectionConfig {
 	tag: string;
 	sort: SortOrder;
 	collapsedByDefault: boolean;
+}
+
+/**
+ * A reusable task type: creating a task from it writes its steps underneath as
+ * ordinary subtasks. Later edits to the template never touch existing tasks.
+ */
+export interface TaskTemplate {
+	id: string;
+	name: string;
+	/** Tag pre-filled on the new task (with leading '#'), or "" for none. */
+	tag: string;
+	/** Priority pre-filled on the new task. */
+	priority: Priority;
+	/** Flat step list; `depth` gives the nesting (see TemplateStep). */
+	steps: TemplateStep[];
 }
 
 /** One user-defined organisation for timesheet tracking. */
@@ -126,6 +141,8 @@ export interface TasksPluginSettings {
 	/** Path to the markdown file used as the task store. */
 	tasksFilePath: string;
 	sections: SectionConfig[];
+	/** Reusable task types with built-in subtasks, offered in the add form. */
+	taskTemplates: TaskTemplate[];
 	/** Tracked automatically — most recently used tag first. */
 	recentTags: string[];
 	/** Persisted collapse state keyed by section id (and the completed key). */
@@ -176,6 +193,7 @@ export const COMPLETED_KEY = "__completed__";
 export const DEFAULT_SETTINGS: TasksPluginSettings = {
 	tasksFilePath: "tasks.md",
 	sections: [],
+	taskTemplates: [],
 	recentTags: [],
 	collapseState: {},
 	activeView: VIEW_ALL,
@@ -206,6 +224,11 @@ export const DEFAULT_SETTINGS: TasksPluginSettings = {
 /** Generate a reasonably unique id for a new section. */
 export function newSectionId(): string {
 	return "sec-" + Math.random().toString(36).slice(2, 9);
+}
+
+/** Generate a reasonably unique id for a new task template. */
+export function newTemplateId(): string {
+	return "tpl-" + Math.random().toString(36).slice(2, 9);
 }
 
 /** Generate a reasonably unique id for a new calendar source. */
@@ -312,6 +335,33 @@ export class TasksSettingTab extends PluginSettingTab {
 					});
 					await this.plugin.saveSettings();
 					this.plugin.refreshViews();
+					this.display();
+				})
+		);
+
+		containerEl.createEl("h3", { text: "Task templates" });
+		containerEl.createEl("p", {
+			text: "Task types you create often, with their subtasks built in. Pick one in the Add task form and its steps are written underneath as ordinary subtasks. Editing a template never changes tasks already created from it.",
+			cls: "setting-item-description",
+		});
+
+		this.plugin.settings.taskTemplates.forEach((tpl, index) => {
+			this.renderTemplateSetting(containerEl, tpl, index);
+		});
+
+		new Setting(containerEl).addButton((btn) =>
+			btn
+				.setButtonText("Add template")
+				.setCta()
+				.onClick(async () => {
+					this.plugin.settings.taskTemplates.push({
+						id: newTemplateId(),
+						name: "New template",
+						tag: "",
+						priority: "normal",
+						steps: [{ text: "", depth: 0 }],
+					});
+					await this.plugin.saveSettings();
 					this.display();
 				})
 		);
@@ -592,6 +642,170 @@ export class TasksSettingTab extends PluginSettingTab {
 		);
 	}
 
+	private renderTemplateSetting(containerEl: HTMLElement, tpl: TaskTemplate, index: number): void {
+		const wrapper = containerEl.createDiv({ cls: "tasks-section-setting" });
+		const templates = this.plugin.settings.taskTemplates;
+		const save = async (redraw = false) => {
+			await this.plugin.saveSettings();
+			if (redraw) this.display();
+		};
+
+		new Setting(wrapper)
+			.setName(`Template ${index + 1}`)
+			.addExtraButton((btn) =>
+				btn
+					.setIcon("chevron-up")
+					.setTooltip("Move up")
+					.setDisabled(index === 0)
+					.onClick(async () => {
+						templates.splice(index - 1, 0, ...templates.splice(index, 1));
+						await save(true);
+					})
+			)
+			.addExtraButton((btn) =>
+				btn
+					.setIcon("chevron-down")
+					.setTooltip("Move down")
+					.setDisabled(index === templates.length - 1)
+					.onClick(async () => {
+						templates.splice(index + 1, 0, ...templates.splice(index, 1));
+						await save(true);
+					})
+			)
+			.addExtraButton((btn) =>
+				btn
+					.setIcon("trash-2")
+					.setTooltip("Delete template")
+					.onClick(async () => {
+						templates.splice(index, 1);
+						await save(true);
+					})
+			);
+
+		new Setting(wrapper).setName("Name").addText((text) =>
+			text.setValue(tpl.name).onChange(async (value) => {
+				tpl.name = value;
+				await save();
+			})
+		);
+
+		new Setting(wrapper)
+			.setName("Default tag")
+			.setDesc("Pre-filled on the new task. Leave blank for none. Include the leading '#'.")
+			.addText((text) =>
+				text
+					.setPlaceholder("#work")
+					.setValue(tpl.tag)
+					.onChange(async (value) => {
+						let v = value.trim();
+						if (v && !v.startsWith("#")) v = "#" + v;
+						tpl.tag = v;
+						await save();
+					})
+			);
+
+		new Setting(wrapper).setName("Default priority").addDropdown((dd) => {
+			dd.addOption("normal", "None");
+			dd.addOption("highest", "🔺 Highest");
+			dd.addOption("high", "⏫ High");
+			dd.addOption("medium", "🔼 Medium");
+			dd.addOption("low", "🔽 Low");
+			dd.addOption("lowest", "⏬ Lowest");
+			dd.setValue(tpl.priority).onChange(async (value) => {
+				tpl.priority = value as Priority;
+				await save();
+			});
+		});
+
+		wrapper.createEl("div", { text: "Subtasks", cls: "setting-item-name tasks-template-steps-label" });
+		const stepsEl = wrapper.createDiv({ cls: "tasks-template-steps" });
+		tpl.steps.forEach((step, i) => {
+			// A step can nest at most one level deeper than the step above it.
+			const maxDepth = i === 0 ? 0 : tpl.steps[i - 1].depth + 1;
+			const row = new Setting(stepsEl).addText((text) => {
+				text
+					.setPlaceholder("Step")
+					.setValue(step.text)
+					.onChange(async (value) => {
+						step.text = value;
+						await save();
+					});
+			});
+			row.settingEl.addClass("tasks-template-step");
+			row.settingEl.style.paddingLeft = `${step.depth * 24}px`;
+			row
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("arrow-left")
+						.setTooltip("Outdent")
+						.setDisabled(step.depth === 0)
+						.onClick(async () => {
+							// Take the step's own subtree with it so nothing is orphaned.
+							const from = step.depth;
+							step.depth--;
+							for (let j = i + 1; j < tpl.steps.length && tpl.steps[j].depth > from; j++) {
+								tpl.steps[j].depth--;
+							}
+							await save(true);
+						})
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("arrow-right")
+						.setTooltip("Indent")
+						.setDisabled(step.depth >= maxDepth)
+						.onClick(async () => {
+							const from = step.depth;
+							step.depth++;
+							for (let j = i + 1; j < tpl.steps.length && tpl.steps[j].depth > from; j++) {
+								tpl.steps[j].depth++;
+							}
+							await save(true);
+						})
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("chevron-up")
+						.setTooltip("Move up")
+						.setDisabled(i === 0)
+						.onClick(async () => {
+							tpl.steps.splice(i - 1, 0, ...tpl.steps.splice(i, 1));
+							normaliseStepDepths(tpl.steps);
+							await save(true);
+						})
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("chevron-down")
+						.setTooltip("Move down")
+						.setDisabled(i === tpl.steps.length - 1)
+						.onClick(async () => {
+							tpl.steps.splice(i + 1, 0, ...tpl.steps.splice(i, 1));
+							normaliseStepDepths(tpl.steps);
+							await save(true);
+						})
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("trash-2")
+						.setTooltip("Delete step")
+						.onClick(async () => {
+							tpl.steps.splice(i, 1);
+							normaliseStepDepths(tpl.steps);
+							await save(true);
+						})
+				);
+		});
+
+		new Setting(wrapper).addButton((btn) =>
+			btn.setButtonText("Add step").onClick(async () => {
+				const last = tpl.steps[tpl.steps.length - 1];
+				tpl.steps.push({ text: "", depth: last ? last.depth : 0 });
+				await save(true);
+			})
+		);
+	}
+
 	private renderCalendarSetting(containerEl: HTMLElement, cal: CalendarSource, index: number): void {
 		const wrapper = containerEl.createDiv({ cls: "tasks-section-setting" });
 
@@ -757,6 +971,18 @@ export class TasksSettingTab extends PluginSettingTab {
 		await this.plugin.saveSettings();
 		this.plugin.refreshViews();
 		this.display();
+	}
+}
+
+/**
+ * Keep a template's step depths valid after a reorder or delete: the first
+ * step sits at depth 0 and no step is more than one deeper than the one above.
+ */
+function normaliseStepDepths(steps: TemplateStep[]): void {
+	let prev = -1;
+	for (const step of steps) {
+		step.depth = Math.max(0, Math.min(step.depth, prev + 1));
+		prev = step.depth;
 	}
 }
 

@@ -29,6 +29,8 @@ import {
 	parseTasks,
 	serializeTask,
 	serializeTaskBlock,
+	serializeTemplateSteps,
+	TemplateStep,
 	collectTags,
 	childIndentOf,
 	findTaskByRaw,
@@ -78,6 +80,7 @@ import {
 	SectionConfig,
 	COMPLETED_KEY,
 	PomodoroState,
+	TaskTemplate,
 	touchRecentTag,
 } from "./settings";
 
@@ -1235,27 +1238,29 @@ export class TasksView extends ItemView {
 			"Add task",
 			this.allTags,
 			null,
-			async (input, notes) => {
-				await this.createTask(input, notes);
+			async (input, notes, steps) => {
+				await this.createTask(input, notes, steps);
 			},
 			prefillTag,
 			{
 				label: "Add & open",
 				tooltip: "Create the task and open it to add notes and subtasks",
-				handler: async (input, notes) => {
-					const task = await this.createTask(input, notes);
+				handler: async (input, notes, steps) => {
+					const task = await this.createTask(input, notes, steps);
 					if (task) this.openDetail(task);
 				},
-			}
+			},
+			this.plugin.settings.taskTemplates
 		).open();
 	}
 
 	/**
-	 * Append a new top-level task (plus its note lines, when given), refresh,
+	 * Append a new top-level task (plus its note lines and any template subtask
+	 * lines, when given — in one write, notes before subtasks), refresh,
 	 * and return the freshly parsed Task (located by its serialised line) so
 	 * callers can open it for further editing.
 	 */
-	private async createTask(input: TaskInput, notes?: string): Promise<Task | null> {
+	private async createTask(input: TaskInput, notes?: string, steps: TemplateStep[] = []): Promise<Task | null> {
 		const block = serializeTaskBlock(
 			{
 				indent: "",
@@ -1270,6 +1275,7 @@ export class TasksView extends ItemView {
 			notes
 		);
 		const line = block[0];
+		block.push(...serializeTemplateSteps(steps, ""));
 		await this.appendLine(block.join("\n"));
 		for (const tag of input.tags) touchRecentTag(this.plugin.settings, tag);
 		await this.plugin.saveSettings();
@@ -1702,7 +1708,7 @@ function buildRecurrenceSetting(
 interface FormSecondaryAction {
 	label: string;
 	tooltip?: string;
-	handler: (input: TaskInput, notes: string) => Promise<void>;
+	handler: (input: TaskInput, notes: string, steps: TemplateStep[]) => Promise<void>;
 }
 
 class TaskFormModal extends Modal {
@@ -1710,8 +1716,11 @@ class TaskFormModal extends Modal {
 	private titleText: string;
 	private knownTags: string[];
 	private initial: TaskInput | null;
-	private onSubmit: (input: TaskInput, notes: string) => Promise<void>;
+	private onSubmit: (input: TaskInput, notes: string, steps: TemplateStep[]) => Promise<void>;
 	private secondary: FormSecondaryAction | null;
+	/** Templates offered in the form (empty = no template picker). */
+	private templates: TaskTemplate[];
+	private template: TaskTemplate | null = null;
 
 	private description = "";
 	private tag = "";
@@ -1725,9 +1734,10 @@ class TaskFormModal extends Modal {
 		titleText: string,
 		knownTags: string[],
 		initial: TaskInput | null,
-		onSubmit: (input: TaskInput, notes: string) => Promise<void>,
+		onSubmit: (input: TaskInput, notes: string, steps: TemplateStep[]) => Promise<void>,
 		prefillTag?: string,
-		secondary?: FormSecondaryAction
+		secondary?: FormSecondaryAction,
+		templates: TaskTemplate[] = []
 	) {
 		super(view.app);
 		this.view = view;
@@ -1736,6 +1746,7 @@ class TaskFormModal extends Modal {
 		this.initial = initial;
 		this.onSubmit = onSubmit;
 		this.secondary = secondary ?? null;
+		this.templates = initial ? [] : templates;
 
 		if (initial) {
 			this.description = initial.description;
@@ -1754,6 +1765,25 @@ class TaskFormModal extends Modal {
 		contentEl.empty();
 		contentEl.addClass("tasks-form-modal");
 		contentEl.createEl("h3", { text: this.titleText });
+
+		if (this.templates.length) {
+			const count = this.template ? serializeTemplateSteps(this.template.steps, "").length : 0;
+			new Setting(contentEl)
+				.setName("Template")
+				.setDesc(this.template ? `Adds ${count} subtask${count === 1 ? "" : "s"}` : "")
+				.addDropdown((dd) => {
+					dd.addOption("", "None");
+					for (const t of this.templates) dd.addOption(t.id, t.name || "Untitled");
+					dd.setValue(this.template?.id ?? "");
+					dd.onChange((id) => {
+						this.template = this.templates.find((t) => t.id === id) ?? null;
+						if (this.template?.tag) this.tag = this.template.tag;
+						if (this.template && this.template.priority !== "normal") this.priority = this.template.priority;
+						// Rebuild so the tag/priority fields show the template's defaults.
+						this.onOpen();
+					});
+				});
+		}
 
 		new Setting(contentEl).setName("Description").addText((text) => {
 			text.setValue(this.description).onChange((v) => (this.description = v));
@@ -1870,7 +1900,7 @@ class TaskFormModal extends Modal {
 		const input = this.collectInput();
 		if (!input) return;
 		this.close();
-		await this.onSubmit(input, this.notes);
+		await this.onSubmit(input, this.notes, this.template?.steps ?? []);
 	}
 
 	private async submitSecondary(): Promise<void> {
@@ -1878,7 +1908,7 @@ class TaskFormModal extends Modal {
 		const input = this.collectInput();
 		if (!input) return;
 		this.close();
-		await this.secondary.handler(input, this.notes);
+		await this.secondary.handler(input, this.notes, this.template?.steps ?? []);
 	}
 
 	onClose(): void {

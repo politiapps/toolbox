@@ -116,6 +116,11 @@ Hierarchy and notes come from indentation:
 - This stays plain Markdown — the official Tasks plugin still reads every
   checkbox line as its own independent task (no parent/child rollup).
 
+**Task templates** add no syntax. Creating a task from a template writes its
+steps as ordinary incomplete subtasks (no tags, dates or priority), after any
+notes, via `serializeTemplateSteps`. Nothing links the task back to the
+template, so later template edits don't touch it.
+
 `parseTasks` returns the top-level `tasks` (each with `children`/`notes`) plus a
 `flat` list of every task. Structural edits (`setTaskNotes`, `addChildTaskLine`,
 `removeTaskBlock`) are pure functions over the line array, located by each

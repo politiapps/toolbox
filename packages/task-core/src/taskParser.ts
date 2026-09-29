@@ -370,6 +370,43 @@ export function serializeTaskBlock(input: TaskInput & { indent?: string }, notes
 	return [line, ...noteLinesFor(input.indent ?? "", notes ?? "")];
 }
 
+/**
+ * One step of a task template: its text and nesting depth (0 = direct subtask
+ * of the task the template creates, 1 = a subtask of the step above, …).
+ */
+export interface TemplateStep {
+	text: string;
+	depth: number;
+}
+
+/**
+ * Serialise template steps into plain incomplete subtask lines indented under
+ * a task whose own indent is `parentIndent` (four spaces per level). Blank steps
+ * are dropped, and each depth is clamped to at most one deeper than the line
+ * above, so a malformed list still produces a valid tree. Steps carry no tags,
+ * dates or priority — nesting already inherits the parent's tag.
+ */
+export function serializeTemplateSteps(steps: TemplateStep[], parentIndent: string): string[] {
+	const out: string[] = [];
+	let prevDepth = -1;
+	for (const step of steps) {
+		const text = step.text.trim();
+		if (!text) continue;
+		const depth = Math.max(0, Math.min(Math.floor(step.depth) || 0, prevDepth + 1));
+		prevDepth = depth;
+		out.push(
+			serializeTask({
+				indent: parentIndent + "    ".repeat(depth + 1),
+				description: text,
+				tags: [],
+				due: null,
+				priority: "normal",
+			})
+		);
+	}
+	return out;
+}
+
 /** Collect unique tags across tasks, preserving first-seen order. */
 export function collectTags(tasks: Task[]): string[] {
 	const seen = new Set<string>();

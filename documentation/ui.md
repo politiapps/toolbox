@@ -391,6 +391,9 @@ so both look identical.
 
 An Obsidian `Modal` with `.tasks-form-modal`, used for both "Add task" and "Add
 subtask" (`openAddForm` / `openAddSubtask` in `taskView.ts`). Fields:
+0. Template (Add task only, shown once a template exists in settings) — picking
+   one fills its default tag/priority, shows "Adds N subtasks", and writes its
+   steps under the new task. Editing is unaffected.
 1. Description (text, autofocused).
 2. Tag — a dropdown of existing tags (most-recently-used first) plus a
    "+ Create new tag" option that reveals a text box (`newTagSetting`, hidden by
