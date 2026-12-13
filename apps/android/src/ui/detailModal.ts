@@ -3,7 +3,7 @@ import { el, openModal, toast } from "./dom";
 import { taskForm } from "./taskForm";
 import type { AppContext } from "./context";
 import { openAddSubtask } from "./addModal";
-import { dueSlotEl, priorityChipEl } from "./taskRow";
+import { dueSlotEl, priorityChipEl, offerUndo } from "./taskRow";
 
 /** Open a task: edit its fields, notes, and manage its subtasks. */
 export function openDetail(ctx: AppContext, task: Task): void {
@@ -52,8 +52,9 @@ export function openDetail(ctx: AppContext, task: Task): void {
 				cb.checked = child.completed;
 				cb.addEventListener("change", async () => {
 					try {
-						await ctx.service.toggleTask(child);
+						const record = await ctx.service.toggleTask(child);
 						await reloadCurrent();
+						if (record) offerUndo(ctx, child.description, record, reloadCurrent);
 					} catch (e) {
 						toast(String((e as Error).message ?? e));
 					}

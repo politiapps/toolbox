@@ -41,6 +41,36 @@ export function toast(message: string): void {
 	}, 2600);
 }
 
+/**
+ * A toast with one action button (e.g. "Done: X · Undo"). Tapping the action
+ * dismisses it and runs `onAction`; otherwise it fades after `ms`. A new action
+ * toast replaces any still showing, so only the latest tick can be undone.
+ */
+let activeActionToast: (() => void) | null = null;
+export function actionToast(message: string, action: string, onAction: () => void, ms = 6000): void {
+	activeActionToast?.();
+	const msg = el("span", { cls: "toast-msg", text: message });
+	const btn = el("button", { cls: "toast-action", text: action });
+	const t = el("div", { cls: "toast toast-with-action" }, [msg, btn]);
+	let gone = false;
+	const dismiss = () => {
+		if (gone) return;
+		gone = true;
+		clearTimeout(timer);
+		if (activeActionToast === dismiss) activeActionToast = null;
+		t.classList.remove("is-visible");
+		setTimeout(() => t.remove(), 250);
+	};
+	btn.addEventListener("click", () => {
+		dismiss();
+		onAction();
+	});
+	document.body.append(t);
+	requestAnimationFrame(() => t.classList.add("is-visible"));
+	const timer = setTimeout(dismiss, ms);
+	activeActionToast = dismiss;
+}
+
 export interface ModalHandle {
 	contentEl: HTMLElement;
 	close: () => void;

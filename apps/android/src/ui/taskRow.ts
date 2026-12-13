@@ -1,5 +1,5 @@
-import { Task, Priority, PRIORITY_LABEL, orderSubtasks } from "@toolbox/task-core";
-import { el, toast } from "./dom";
+import { Task, Priority, PRIORITY_LABEL, orderSubtasks, CompletionRecord } from "@toolbox/task-core";
+import { el, toast, actionToast } from "./dom";
 import { setIcon } from "./icons";
 import {
 	dueLabel,
@@ -21,6 +21,27 @@ import { openDetail } from "./detailModal";
 // and nothing urgent hides that way because dated subtasks are lifted into the
 // list as their own rows (see `sectionCandidates` in task-core).
 const expanded = new Set<string>();
+
+/**
+ * "Done: X · Undo" toast after a tick. Undo reverses it against a fresh read,
+ * refreshes the list, then runs `after` (e.g. the detail modal reloading).
+ */
+export function offerUndo(
+	ctx: AppContext,
+	description: string,
+	record: CompletionRecord,
+	after?: () => Promise<void>
+): void {
+	actionToast(`Done: ${description}`, "Undo", async () => {
+		try {
+			await ctx.service.undoCompletion(record);
+			await ctx.refresh();
+			await after?.();
+		} catch (e) {
+			toast(String((e as Error).message ?? e));
+		}
+	});
+}
 
 /**
  * The due badge (or, once completed, the done date) in the shared
@@ -119,8 +140,9 @@ export function renderTask(
 	cb.checked = task.completed;
 	cb.addEventListener("change", async () => {
 		try {
-			await ctx.service.toggleTask(task);
+			const record = await ctx.service.toggleTask(task);
 			await ctx.refresh();
+			if (record) offerUndo(ctx, task.description, record);
 		} catch (e) {
 			toast(String((e as Error).message ?? e));
 		}

@@ -2805,3 +2805,23 @@
 	flex: 1;
 	min-width: 0;
 }
+
+/* "Done: X · Undo" toast after ticking a task off. Targets the button's direct
+   parent, which is .notice or .notice-message depending on Obsidian version. */
+:has(> .tasks-undo-btn) {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.tasks-undo-msg {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 240px;
+}
+.tasks-undo-btn {
+	flex-shrink: 0;
+	font-weight: 600;
+}

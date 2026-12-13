@@ -19,10 +19,10 @@ import {
 	addChildTaskLine,
 	removeTaskBlock,
 	moveTaskAsChild,
-	insertTaskLineBefore,
+	completeTaskLines,
+	undoCompletionLines,
+	CompletionRecord,
 	collectTags,
-	parseRecurrence,
-	nextDueDate,
 	sectionCandidates,
 	tagListHasTag,
 	SectionCandidate,
@@ -121,51 +121,24 @@ export class TaskService {
 
 	/**
 	 * Complete a task. A recurring task with a due date spawns its next occurrence
-	 * just above the now-completed line, exactly like the plugin.
+	 * just above the now-completed line, exactly like the plugin. Returns what
+	 * changed so the UI can offer Undo.
 	 */
-	async markDone(task: Task): Promise<void> {
-		const rule = task.recurrence ? parseRecurrence(task.recurrence) : null;
-		if (rule && task.due) {
-			await this.applyStructural(task.raw, (lines, t) => {
-				lines[t.blockStart] = serializeTask({
-					indent: t.indent,
-					description: t.description,
-					tags: t.tags,
-					due: t.due,
-					priority: t.priority,
-					recurrence: t.recurrence,
-					completed: true,
-					doneDate: todayISO(),
-				});
-				if (!t.due) return lines;
-				const nextLine = serializeTask({
-					indent: t.indent,
-					description: t.description,
-					tags: t.tags,
-					due: nextDueDate(rule, t.due),
-					priority: t.priority,
-					recurrence: t.recurrence,
-					completed: false,
-					doneDate: null,
-				});
-				return insertTaskLineBefore(lines, t, nextLine);
-			});
-			return;
-		}
+	async markDone(task: Task): Promise<CompletionRecord> {
+		const content = await this.readContent();
+		const { flat, lines } = parseTasks(content);
+		const fresh = findTaskByRaw(flat, task.raw);
+		if (!fresh) throw new Error("Couldn't locate the task — it may have changed externally.");
+		const done = completeTaskLines(lines, fresh, todayISO());
+		await this.writeContent(done.lines.join("\n"));
+		return done.record;
+	}
 
-		await this.applyStructural(task.raw, (lines, t) => {
-			lines[t.blockStart] = serializeTask({
-				indent: t.indent,
-				description: t.description,
-				tags: t.tags,
-				due: t.due,
-				priority: t.priority,
-				recurrence: t.recurrence,
-				completed: true,
-				doneDate: todayISO(),
-			});
-			return lines;
-		});
+	/** Reverse a completion from `markDone`, against a fresh read. */
+	async undoCompletion(record: CompletionRecord): Promise<void> {
+		const restored = undoCompletionLines((await this.readContent()).split("\n"), record);
+		if (!restored) throw new Error("Couldn't undo — the task has changed since.");
+		await this.writeContent(restored.join("\n"));
 	}
 
 	async markUndone(task: Task): Promise<void> {
@@ -184,8 +157,13 @@ export class TaskService {
 		});
 	}
 
-	toggleTask(task: Task): Promise<void> {
-		return task.completed ? this.markUndone(task) : this.markDone(task);
+	/** Toggle done state; a completion returns its record (for Undo), an un-tick null. */
+	async toggleTask(task: Task): Promise<CompletionRecord | null> {
+		if (task.completed) {
+			await this.markUndone(task);
+			return null;
+		}
+		return this.markDone(task);
 	}
 
 	async addSubtask(parent: Task, input: TaskInput): Promise<void> {

@@ -297,9 +297,16 @@ manifest.json        Plugin id (`toolbox`) / name (`Toolbox`) / minAppVersion (1
   `replaceLine` relocates the target line by exact text match so concurrent
   external edits don't clobber the wrong line.
 - Actions: `markDone` (sets `[x]` + `✅ today`), `markUndone`, delete, add, edit.
-  For a **recurring** task with a due date, `markDone` instead routes through
-  `applyStructural`: it completes the current line and `insertTaskLineBefore` a
-  fresh incomplete copy dated `nextDueDate(rule, due)` just above it.
+  `markDone` re-reads, then applies task-core's `completeTaskLines`, which for a
+  **recurring** task with a due date also inserts a fresh incomplete copy dated
+  `nextDueDate(rule, due)` just above the completed line. It returns a
+  `CompletionRecord` (`before` / `after` / `spawned` lines) that drives the
+  **"Done: X · Undo" toast** (`offerUndo`, an Obsidian `Notice`, 6s). Undo
+  re-reads and applies `undoCompletionLines`: restores the original line and
+  drops the spawned occurrence; if the completed line has since changed it
+  refuses with a notice. The Android app does the same via
+  `TaskService.markDone`/`undoCompletion` and `actionToast` (`ui/dom.ts`), wired
+  in `offerUndo` (`ui/taskRow.ts`). Ticks from the home-screen widget have no undo.
 - **Recurrence UI:** `buildRecurrenceSetting()` (shared by the add and edit
   modals) renders a "Repeat" toggle + revealed sub-fields (interval/unit, weekly
   weekday, monthly day-of-month or Nth-weekday) and emits canonical rule text via

@@ -28,6 +28,9 @@ import {
 	SortOrder,
 	parseTasks,
 	serializeTask,
+	completeTaskLines,
+	undoCompletionLines,
+	CompletionRecord,
 	serializeTaskBlock,
 	serializeTemplateSteps,
 	TemplateStep,
@@ -38,13 +41,11 @@ import {
 	addChildTaskLine,
 	removeTaskBlock,
 	moveTaskAsChild,
-	insertTaskLineBefore,
 	RecurrenceRule,
 	WEEKDAY_LABELS,
 	parseRecurrence,
 	recurrenceToText,
 	describeRecurrenceText,
-	nextDueDate,
 	PRIORITY_RANK,
 	PRIORITY_LABEL,
 	sortTasks,
@@ -85,6 +86,9 @@ import {
 } from "./settings";
 
 export const VIEW_TYPE_TASKS = "tasks-panel-view";
+
+/** How long the "Done · Undo" toast stays up after ticking a task off. */
+const UNDO_TOAST_MS = 6000;
 
 /* ------------------------------------------------------------------ */
 /* View-local helpers                                                  */
@@ -1147,52 +1151,48 @@ export class TasksView extends ItemView {
 	/* --------------------------- task actions -------------------------- */
 
 	private async markDone(task: Task): Promise<void> {
-		// A recurring task with a due date spawns its next occurrence (above the
-		// now-completed line) instead of just being ticked off — matching the
-		// Obsidian Tasks plugin's per-line behaviour.
-		const rule = task.recurrence ? parseRecurrence(task.recurrence) : null;
-		if (rule && task.due) {
-			await this.applyStructural(task.raw, (lines, t) => {
-				lines[t.blockStart] = serializeTask({
-					indent: t.indent,
-					description: t.description,
-					tags: t.tags,
-					due: t.due,
-					priority: t.priority,
-					recurrence: t.recurrence,
-					completed: true,
-					doneDate: todayISO(),
-				});
-				// Guard the re-parsed due (a concurrent external edit could have
-				// dropped it); without one there's no occurrence to advance to.
-				if (!t.due) return lines;
-				const nextLine = serializeTask({
-					indent: t.indent,
-					description: t.description,
-					tags: t.tags,
-					due: nextDueDate(rule, t.due),
-					priority: t.priority,
-					recurrence: t.recurrence,
-					completed: false,
-					doneDate: null,
-				});
-				return insertTaskLineBefore(lines, t, nextLine);
-			});
-			await this.refresh();
+		// A recurring task with a due date also spawns its next occurrence above
+		// the completed line (completeTaskLines) — matching the Obsidian Tasks
+		// plugin. Either way the change is recorded so the toast can undo it.
+		const file = this.getTasksFile();
+		if (!file) return;
+		const content = await this.app.vault.read(file);
+		const { flat, lines } = parseTasks(content);
+		const fresh = findTaskByRaw(flat, task.raw);
+		if (!fresh) {
+			new Notice("Couldn't locate the task — it may have changed externally.");
 			return;
 		}
+		const done = completeTaskLines(lines, fresh, todayISO());
+		await this.app.vault.modify(file, done.lines.join("\n"));
+		await this.refresh();
+		this.offerUndo(fresh.description, done.record);
+	}
 
-		const updated = serializeTask({
-			indent: task.indent,
-			description: task.description,
-			tags: task.tags,
-			due: task.due,
-			priority: task.priority,
-			recurrence: task.recurrence,
-			completed: true,
-			doneDate: todayISO(),
+	/** "Done: X · Undo" toast; Undo re-reads the file and reverses the tick. */
+	private offerUndo(description: string, record: CompletionRecord): void {
+		const frag = document.createDocumentFragment();
+		const msg = frag.createSpan({ cls: "tasks-undo-msg", text: `Done: ${description}` });
+		msg.setAttr("title", description);
+		const btn = frag.createEl("button", { cls: "tasks-undo-btn", text: "Undo" });
+		const notice = new Notice(frag, UNDO_TOAST_MS);
+		btn.addEventListener("click", async (e) => {
+			e.stopPropagation();
+			notice.hide();
+			await this.undoCompletion(record);
 		});
-		await this.replaceLine(task.raw, updated);
+	}
+
+	private async undoCompletion(record: CompletionRecord): Promise<void> {
+		const file = this.getTasksFile();
+		if (!file) return;
+		const content = await this.app.vault.read(file);
+		const restored = undoCompletionLines(content.split("\n"), record);
+		if (!restored) {
+			new Notice("Couldn't undo — the task has changed since.");
+			return;
+		}
+		await this.app.vault.modify(file, restored.join("\n"));
 		await this.refresh();
 	}
 

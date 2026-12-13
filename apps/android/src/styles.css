@@ -1325,3 +1325,30 @@ input[type="date"].form-input[readonly] {
 	opacity: 1;
 	transform: translate(-50%, 0);
 }
+/* "Done: X · Undo" — message truncates, the action never does. */
+.toast-with-action {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 6px 6px 6px 18px;
+	width: max-content;
+}
+.toast-msg {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.toast-action {
+	flex-shrink: 0;
+	background: none;
+	border: 0;
+	color: var(--accent);
+	font: inherit;
+	font-weight: 700;
+	padding: 10px 14px;
+	border-radius: 8px;
+}
+.toast-action:active {
+	background: rgba(127, 127, 127, 0.18);
+}

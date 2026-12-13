@@ -355,6 +355,11 @@ view contains.
   the total count for Completed.
 - **Mark done**: checking the box rewrites the line to `[x]` + `✅ today` and the
   row moves to Completed on the next refresh.
+- **Undo**: every tick (list row or a subtask in the detail modal) raises a
+  "Done: <description> · Undo" toast for 6s – an Obsidian `Notice` on desktop,
+  `.toast-with-action` on Android (only the latest tick's toast is kept there).
+  Undo puts the exact original line back and, for a recurring task, removes the
+  next occurrence it spawned. Un-ticking via the checkbox has no toast.
 - **Due date**: the near term reads *relatively*, because how far off a date is
   is the triage fact — "Today", "Tomorrow", "Yesterday", "Nd late" (up to a week
   overdue). Beyond that window it formats as "Thu 25th" (short weekday + day +

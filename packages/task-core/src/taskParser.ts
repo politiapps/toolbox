@@ -17,6 +17,8 @@
  * task-line token, not the rule's meaning).
  */
 
+import { parseRecurrence, nextDueDate } from "./recurrence";
+
 export type Priority = "highest" | "high" | "medium" | "normal" | "low" | "lowest";
 
 /**
@@ -418,6 +420,78 @@ export function collectTags(tasks: Task[]): string[] {
 				out.push(tag);
 			}
 		}
+	}
+	return out;
+}
+
+/* ------------------------- completion + undo ------------------------- */
+
+/**
+ * What a completion changed, so it can be reversed. `before` is the task line
+ * as it was, `after` the completed line written in its place, and `spawned` the
+ * next-occurrence line a recurring task inserted above it (null otherwise).
+ */
+export interface CompletionRecord {
+	before: string;
+	after: string;
+	spawned: string | null;
+}
+
+/**
+ * Tick off `task`. A recurring task with a due date also gets a fresh
+ * incomplete copy dated at its next occurrence, inserted just above the
+ * completed line (the Obsidian Tasks plugin's per-line behaviour). Pure: `task`
+ * must come from a parse of the SAME `lines`.
+ */
+export function completeTaskLines(
+	lines: string[],
+	task: Task,
+	today: string
+): { lines: string[]; record: CompletionRecord } {
+	const out = lines.slice();
+	const after = serializeTask({
+		indent: task.indent,
+		description: task.description,
+		tags: task.tags,
+		due: task.due,
+		priority: task.priority,
+		recurrence: task.recurrence,
+		completed: true,
+		doneDate: today,
+	});
+	out[task.blockStart] = after;
+
+	const rule = task.recurrence ? parseRecurrence(task.recurrence) : null;
+	if (!rule || !task.due) return { lines: out, record: { before: task.raw, after, spawned: null } };
+
+	const spawned = serializeTask({
+		indent: task.indent,
+		description: task.description,
+		tags: task.tags,
+		due: nextDueDate(rule, task.due),
+		priority: task.priority,
+		recurrence: task.recurrence,
+		completed: false,
+		doneDate: null,
+	});
+	return { lines: insertTaskLineBefore(out, task, spawned), record: { before: task.raw, after, spawned } };
+}
+
+/**
+ * Reverse a completion: put the original line back and drop the spawned next
+ * occurrence (preferring the copy directly above the completed line). Returns
+ * null when the completed line can no longer be found — it was edited or
+ * removed since — so the caller can say so instead of guessing. Pure.
+ */
+export function undoCompletionLines(lines: string[], record: CompletionRecord): string[] | null {
+	const { flat } = parseTasks(lines.join("\n"));
+	const task = findTaskByRaw(flat, record.after);
+	if (!task) return null;
+	const out = lines.slice();
+	out[task.blockStart] = record.before;
+	if (record.spawned !== null) {
+		const idx = out[task.blockStart - 1] === record.spawned ? task.blockStart - 1 : out.indexOf(record.spawned);
+		if (idx !== -1) out.splice(idx, 1);
 	}
 	return out;
 }
