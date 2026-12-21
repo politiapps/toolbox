@@ -17,8 +17,18 @@ export interface ShoppingUI {
 	};
 	collapseState: Record<string, boolean>;
 	persist: () => Promise<void>;
+	/** Called after every successful load/mutate, so a host can mirror a snapshot elsewhere (e.g. a widget cache). */
+	onDataChange?: (data: ShoppingData) => void;
 }
-export type ShoppingHandle = (() => void) & { openAdd: () => void };
+export type ShoppingHandle = (() => void) & {
+	openAdd: () => void;
+	/**
+	 * Re-read the file into the mounted panel without remounting it, so an open
+	 * dialog and its typed text survive. Hosts call this on app foreground / file
+	 * change instead of tearing the panel down (which would discard a draft).
+	 */
+	reload: () => void;
+};
 // Structural adjustments only: rows, checkboxes, cards, pills and buttons use
 // the host Tasks classes so changes to the task design also apply to Shopping.
 const css = `
@@ -111,6 +121,8 @@ export function mountShopping(
 	host.append(toolbar, status, content);
 	let data: ShoppingData = { version: 1, items: [] };
 	let busy = false;
+	/** An openAdd() that arrived mid-load/mutate; opened once the work settles. */
+	let pendingAdd = false;
 	let disposed = false;
 	let filter = "";
 	let dialog: { close: () => void } | undefined;
@@ -207,12 +219,22 @@ export function mountShopping(
 			if (dialogError) dialogError.textContent = "";
 			render();
 			after?.();
+			// A host mirror (e.g. the home-screen widget) must never stop the list drawing.
+			try {
+				ui.onDataChange?.(data);
+			} catch (e) {
+				console.error("Toolbox: shopping onDataChange failed", e);
+			}
 		} catch (e) {
 			if (!disposed) error(e);
 		} finally {
 			busy = false;
 			host.removeAttribute("aria-busy");
 			controls.forEach((b) => (b.disabled = false));
+			if (pendingAdd && !disposed) {
+				pendingAdd = false;
+				editItem();
+			}
 		}
 	}
 	function current(d: ShoppingData, item: ShoppingItem): ShoppingItem {
@@ -603,6 +625,14 @@ export function mountShopping(
 			dialog?.close();
 			host.remove();
 		},
-		{ openAdd: () => editItem() },
+		{
+			// A dialog can't open while a load/mutate is in flight (showDialog bails),
+			// so queue it — the widget's + fires right as the panel starts loading.
+			openAdd: () => {
+				if (busy) pendingAdd = true;
+				else editItem();
+			},
+			reload: () => void run(() => store.load()),
+		},
 	);
 }

@@ -151,6 +151,57 @@ describe("shared shopping UI", () => {
 		expect(document.body.textContent).toContain("This item changed");
 		expect(parseShopping(file).items[0].quantity).toBe("3");
 	});
+	it("openAdd() during a pending read opens the dialog once the read lands", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((r) => (release = r));
+		const store = new ShoppingStore(
+			async () => {
+				await gate;
+				return null;
+			},
+			async () => {},
+		);
+		cleanup = mountShopping(document.body, store);
+		cleanup.openAdd(); // e.g. the home-screen widget's + while the first load is in flight
+		expect(document.querySelector(".shop-dialog form")).toBeNull();
+		release();
+		await settle();
+		await settle();
+		expect(document.querySelector(".shop-dialog form")).not.toBeNull();
+		expect(button("Add item").disabled).toBe(false);
+	});
+	it("reload() shows items synced from another device and keeps an open draft", async () => {
+		let file: string | null = null;
+		const store = new ShoppingStore(
+			async () => file,
+			async (text) => {
+				file = text;
+			},
+		);
+		cleanup = mountShopping(document.body, store);
+		await settle();
+		// Another device adds an item behind the mounted panel's back.
+		const other = new ShoppingStore(
+			async () => file,
+			async (text) => {
+				file = text;
+			},
+		);
+		await other.mutate((d) => {
+			d.items.push({
+				id: "ext", name: "bread", store: "Grocery", category: "Bakery",
+				quantity: "", active: true, checked: false, frequency: 1,
+			});
+		});
+		expect(document.querySelector(".toolbox-shopping")?.textContent).not.toContain("bread");
+		cleanup.openAdd();
+		field("Item").value = "eggs";
+		cleanup.reload();
+		await settle();
+		expect(document.querySelector(".toolbox-shopping")?.textContent).toContain("bread");
+		expect(field("Item").value).toBe("eggs");
+		expect(button("Add item").disabled).toBe(false);
+	});
 });
 
 describe("task-style shopping controls", () => {

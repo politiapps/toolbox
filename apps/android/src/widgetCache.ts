@@ -67,3 +67,29 @@ export async function writeWidgetCache(categories: WidgetCategory[], tasks: Widg
 		}
 	}
 }
+
+export interface WidgetShoppingItem {
+	id: string;
+	name: string;
+	quantity: string;
+	store: string;
+	category: string;
+}
+
+/**
+ * Persist a snapshot of active, unchecked shopping items and nudge the widgets
+ * to redraw. Checked items are deliberately left out: the native widget removes
+ * a row the moment it's ticked, same as the task widget dropping a completed
+ * task, even though the underlying file keeps checked items around for undo.
+ */
+export async function writeShoppingWidgetCache(items: WidgetShoppingItem[]): Promise<void> {
+	const payload = { updatedAt: Date.now(), items };
+	await Preferences.set({ key: "shopping_widget_cache", value: JSON.stringify(payload) });
+	if (Capacitor.isNativePlatform()) {
+		try {
+			await WidgetBridge.refresh();
+		} catch {
+			/* no widgets placed yet, or bridge unavailable — ignore */
+		}
+	}
+}

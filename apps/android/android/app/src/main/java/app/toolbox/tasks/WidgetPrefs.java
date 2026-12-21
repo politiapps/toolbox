@@ -14,6 +14,7 @@ import org.json.JSONObject;
 final class WidgetPrefs {
     private static final String CAP_STORE = "CapacitorStorage";
     private static final String CACHE_KEY = "widget_cache";
+    private static final String SHOPPING_CACHE_KEY = "shopping_widget_cache";
     private static final String WIDGET_STORE = "TaskWidgetPrefs";
 
     private WidgetPrefs() {}
@@ -27,6 +28,17 @@ final class WidgetPrefs {
     static void writeCache(Context ctx, String json) {
         ctx.getSharedPreferences(CAP_STORE, Context.MODE_PRIVATE)
             .edit().putString(CACHE_KEY, json).apply();
+    }
+
+    /** The raw JSON shopping snapshot written by the app, or null if it never ran. */
+    static String readShoppingCache(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(CAP_STORE, Context.MODE_PRIVATE);
+        return sp.getString(SHOPPING_CACHE_KEY, null);
+    }
+
+    static void writeShoppingCache(Context ctx, String json) {
+        ctx.getSharedPreferences(CAP_STORE, Context.MODE_PRIVATE)
+            .edit().putString(SHOPPING_CACHE_KEY, json).apply();
     }
 
     static void saveConfig(Context ctx, int widgetId, WidgetConfig cfg) {

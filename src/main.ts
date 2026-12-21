@@ -32,7 +32,7 @@ import { renderTodayCalendar } from "./calendarView";
 import { COLUMNS_CLASS, editableColumnsExtension } from "./editableColumns";
 import { openEmbedEditor, resolveEmbed } from "./embedEditor";
 import { vaultShoppingStore } from "./shoppingStore";
-import { ShoppingStore, VIEW_SHOPPING } from "@toolbox/task-core";
+import { ShoppingStore, SHOPPING_PATH, VIEW_SHOPPING } from "@toolbox/task-core";
 import { InvoiceModal } from "./invoiceModal";
 
 /** How often to re-fetch the calendar feed while the plugin is running. */
@@ -111,6 +111,19 @@ export default class TasksPlugin extends Plugin {
 		this.registerEvent(
 			this.app.vault.on("rename", (f, oldPath) => {
 				if (isTasksFile(f) || oldPath === this.settings.tasksFilePath) this.refreshViews();
+			})
+		);
+
+		// Shopping lives in its own file: re-read it (in place, keeping any open
+		// dialog) when a sync client or another device changes it.
+		const isShoppingFile = (file: TAbstractFile): boolean =>
+			file instanceof TFile && file.path === SHOPPING_PATH;
+		this.registerEvent(this.app.vault.on("modify", (f) => isShoppingFile(f) && this.reloadShoppingViews()));
+		this.registerEvent(this.app.vault.on("create", (f) => isShoppingFile(f) && this.reloadShoppingViews()));
+		this.registerEvent(this.app.vault.on("delete", (f) => isShoppingFile(f) && this.reloadShoppingViews()));
+		this.registerEvent(
+			this.app.vault.on("rename", (f, oldPath) => {
+				if (isShoppingFile(f) || oldPath === SHOPPING_PATH) this.reloadShoppingViews();
 			})
 		);
 
@@ -384,5 +397,13 @@ export default class TasksPlugin extends Plugin {
 			if (view instanceof TasksView) view.refresh();
 		}
 		this.refreshCalendarBlocks();
+	}
+
+	/** Re-read the shopping list in every open tasks view showing it. */
+	reloadShoppingViews(): void {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_TASKS)) {
+			const view = leaf.view;
+			if (view instanceof TasksView) view.reloadShopping();
+		}
 	}
 }

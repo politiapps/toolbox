@@ -254,10 +254,19 @@ export class TasksView extends ItemView {
 
 	/* ---------------------------- rendering ---------------------------- */
 
+	/** Re-read shopping-list.json into the mounted Shopping panel, if any. */
+	reloadShopping(): void {
+		this.shoppingCleanup?.reload();
+	}
+
 	async refresh(): Promise<void> {
 		const version = ++this.renderVersion;
 		// Background task/calendar refreshes must not discard a shopping draft.
-		if (this.resolveActiveView() === VIEW_SHOPPING && this.shoppingCleanup) return;
+		// Re-read it in place instead, so changes synced from the phone still show.
+		if (this.resolveActiveView() === VIEW_SHOPPING && this.shoppingCleanup) {
+			this.shoppingCleanup.reload();
+			return;
+		}
 		const file = this.getTasksFile();
 		const content = file ? await this.app.vault.read(file) : "";
 		if (version !== this.renderVersion) return;

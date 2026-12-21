@@ -6,7 +6,9 @@ a vault. **Toolbox: Open shopping list** also selects Shopping inside Tasks.
 
 Both use the same interface and `shopping-list.json` at the vault root. Include
 that file in your existing vault sync. This feature does not provide a sync
-service. Use **Refresh** after changes on another device. Existing `#shopping`
+service. The list re-reads the file on its own: on Android whenever the app
+returns to the front, and in Obsidian whenever `shopping-list.json` changes on
+disk. **Refresh** forces a re-read. An open add/edit dialog keeps its text. Existing `#shopping`
 tasks remain tasks; they are not automatically migrated or duplicated.
 
 - Use the Tasks **+** button to open the add dialog, or a store section’s **+**

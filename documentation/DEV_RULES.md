@@ -163,6 +163,14 @@ When you fix a non-obvious bug or hit an Obsidian API quirk:
     simultaneous cross-device writes. Existing task writers need the same
     discipline plus durable task identity (see the audit report).
 
+19. **A "don't refresh this view" guard must still re-read its data.** Shopping
+    skipped background renders to keep a dialog draft, so on Android (foreground
+    refresh) and Obsidian (no `shopping-list.json` watcher) it never picked up
+    changes synced from the other device. Preserve the DOM, not the data: call
+    the mounted panel's `reload()`. Any new file-backed view also needs its own
+    vault watcher; the tasks-file watcher does not cover it. Host callbacks
+    such as `onDataChange` run after `render()` and must not block it.
+
 ## Release preference
 
 Every completed change must be committed, pushed and published as a new version

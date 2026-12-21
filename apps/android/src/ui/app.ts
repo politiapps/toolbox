@@ -1,4 +1,4 @@
-import { ShoppingStore, SHOPPING_PATH, VIEW_SHOPPING } from "@toolbox/task-core";
+import { ShoppingStore, ShoppingData, SHOPPING_PATH, VIEW_SHOPPING } from "@toolbox/task-core";
 import { mountShopping } from "../../../../packages/shopping-ui/panel";
 import {
 	Task,
@@ -17,6 +17,7 @@ import { setIcon, iconButton } from "./icons";
 import { todayISO, formatDueDisplay, sectionAccent, dueWithin } from "../dates";
 import {
 	writeWidgetCache,
+	writeShoppingWidgetCache,
 	consumePendingWidgetAction,
 	type WidgetCategory,
 	type WidgetTask,
@@ -87,10 +88,16 @@ export class App {
 		await this.handlePendingAction();
 	}
 
-	/** Open the Add form if the widget's + button queued an "add" action. */
+	/** Open the Add form if a widget's + button queued an "add" (task) or "add-shopping" action. */
 	private async handlePendingAction(): Promise<void> {
-		if ((await consumePendingWidgetAction()) === "add") {
+		const action = await consumePendingWidgetAction();
+		if (action === "add") {
 			openAddTask(this.ctx);
+		} else if (action === "add-shopping") {
+			this.settings.activeView = VIEW_SHOPPING;
+			await saveSettings(this.settings);
+			await this.render();
+			this.shoppingCleanup?.openAdd();
 		}
 	}
 
@@ -211,7 +218,12 @@ export class App {
 
 	async render(): Promise<void> {
 		++this.renderVersion;
-		if (this.screen === "list" && this.settings.activeView === VIEW_SHOPPING && this.shoppingCleanup) return;
+		// Re-read shopping in place rather than remounting, so a draft in an open
+		// dialog survives while changes synced from another device still appear.
+		if (this.screen === "list" && this.settings.activeView === VIEW_SHOPPING && this.shoppingCleanup) {
+			this.shoppingCleanup.reload();
+			return;
+		}
 		this.shoppingCleanup?.();
 		this.shoppingCleanup = undefined;
 		if (this.screen === "settings") {
@@ -283,6 +295,7 @@ export class App {
 				platform: "android", openModal,
 				collapseState: this.settings.collapseState,
 				persist: () => this.ctx.persist(),
+				onDataChange: (data) => this.buildShoppingWidgetSnapshot(data),
 			});
 			this.root.append(screen);
 			return;
@@ -405,6 +418,20 @@ export class App {
 		}
 
 		void writeWidgetCache(widgetCategories, widgetTasks);
+	}
+
+	/** Refresh the shopping home-screen widget snapshot after every load/mutate. */
+	private buildShoppingWidgetSnapshot(data: ShoppingData): void {
+		const items = data.items
+			.filter((i) => i.active && !i.checked)
+			.map((i) => ({
+				id: i.id,
+				name: i.name,
+				quantity: i.quantity,
+				store: i.store,
+				category: i.category,
+			}));
+		void writeShoppingWidgetCache(items);
 	}
 
 	/**

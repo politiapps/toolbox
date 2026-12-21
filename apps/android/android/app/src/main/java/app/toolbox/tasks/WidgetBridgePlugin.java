@@ -22,9 +22,13 @@ public class WidgetBridgePlugin extends Plugin {
     public void refresh(PluginCall call) {
         Context ctx = getContext();
         AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
-        int[] ids = mgr.getAppWidgetIds(new ComponentName(ctx, TaskWidgetProvider.class));
-        for (int id : ids) {
+        int[] taskIds = mgr.getAppWidgetIds(new ComponentName(ctx, TaskWidgetProvider.class));
+        for (int id : taskIds) {
             TaskWidgetProvider.updateWidget(ctx, mgr, id);
+        }
+        int[] shoppingIds = mgr.getAppWidgetIds(new ComponentName(ctx, ShoppingWidgetProvider.class));
+        for (int id : shoppingIds) {
+            ShoppingWidgetProvider.updateWidget(ctx, mgr, id);
         }
         call.resolve();
     }

@@ -10,6 +10,7 @@ vi.mock("@capacitor/preferences", () => ({
 }));
 vi.mock("../src/widgetCache", () => ({
 	writeWidgetCache: vi.fn(),
+	writeShoppingWidgetCache: vi.fn(async () => {}),
 	consumePendingWidgetAction: vi.fn(async () => null),
 }));
 function setup() {

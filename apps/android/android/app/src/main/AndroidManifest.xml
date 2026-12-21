@@ -55,6 +55,27 @@
             android:name=".TaskWidgetActionReceiver"
             android:exported="false" />
 
+        <!-- Home-screen shopping-list widget -->
+        <receiver
+            android:name=".ShoppingWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/shopping_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".ShoppingWidgetService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ShoppingWidgetActionReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".TaskWidgetConfigActivity"
             android:exported="false"
