@@ -153,7 +153,7 @@ sort orders, Pomodoro config); persist `recentTags`, `collapseState`, `taskFocus
 webview suspension; per-task seconds. Add `LocalNotifications` for session-end alerts. → ~3–5 days.
 
 **Phase 5 — Polish & ship.** Touch targets, dark/light theme parity, external-edit reconciliation
-on resume, app icon, signing, sideload APK (no Play Store fee required for personal use).
+on resume, app icon, signing, release to Google Play internal testing.
 → ~1 week. *Optional later: home-screen widget.*
 
 **Total to full parity:** ~5–8 weeks part-time. Phase 0–2 (the useful core) is ~3–4 weeks.
@@ -180,8 +180,8 @@ on resume, app icon, signing, sideload APK (no Play Store fee required for perso
 
 1. **File access:** ✅ **SAF picker.** User taps `tasks.md` in Android's system file browser;
    app stores the persistable `content://` URI. Works for a file anywhere, incl. synced folders.
-2. **Distribution:** ✅ **Sideloaded APK** for now (free, no Play Store $25 fee). Signed debug/
-   release APK installed directly. Play Store deferred.
+2. **Distribution:** ✅ **Google Play internal testing** since 2026-12-25, replacing the earlier
+   sideloaded APK. See "Deploying the Android app" in `claude.md`.
 3. **Pomodoro notifications:** ✅ **In this version.** `LocalNotifications` fires on focus/break
    end. Part of Phase 4, not deferred.
 4. **Repo layout:** ✅ **Same repo (monorepo).** `task-core` (shared by plugin + app) and

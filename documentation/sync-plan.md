@@ -89,8 +89,9 @@ Two trigger options:
 - **Foreground service + `FileObserver`** on `tasks.md`, regenerating the moment
   Syncthing writes. The only genuinely reliable "never stale" mechanism on
   modern Android. Costs a persistent (minimisable) notification and needs a real
-  filesystem path — i.e. `MANAGE_EXTERNAL_STORAGE`, acceptable given
-  distribution is locked to a sideloaded APK.
+  filesystem path — i.e. `MANAGE_EXTERNAL_STORAGE`, which was
+  acceptable for a sideloaded APK. The app now ships through Google Play, which
+  restricts this permission, so check Play's policy before choosing this.
 
 Recommended: the foreground service. Syncthing already runs a permanent
 notification, so a second is a small marginal cost for actual freshness.

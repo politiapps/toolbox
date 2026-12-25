@@ -52,6 +52,12 @@ Its current (and so far only) feature is the **Tasks panel** — a sidebar that 
 
 **Date display in UI:** relative inside a week ("Today", "Tomorrow", "Yesterday", "3d late"), otherwise "Thursday 25th" — day name + day number + ordinal suffix, no year. Overdue = solid red badge, the loudest element on the panel. See `documentation/ui.md` for the full priority/due salience rules.
 
+**Deploying the Android app (`apps/android`): Google Play only.** The phone runs `app.toolbox.tasks` from Google Play internal testing. Deploying a change means releasing a new version there with the `play-store-release` skill, which uses the Play API.
+- Never install on the phone with `adb install` or an APK. The Play copy is signed by Google, so other builds can't update it, and uninstalling loses the app's settings and vault link. Test on the emulator.
+- Raise `versionCode` in `apps/android/android/app/build.gradle` for every upload.
+- Ask before each upload or release. Internal testing only, unless told otherwise.
+- The Obsidian plugin is separate: it still ships as a GitHub release (see `documentation/DEV_RULES.md`, "Release preference").
+
 ## 5. The Continuous Learning Loop
 
 If you fix a non-obvious bug or discover an Obsidian API quirk:
