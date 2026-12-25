@@ -183,3 +183,10 @@ and publish a GitHub release with main.js, manifest.json and styles.css.
     checkbox, section, metadata and action classes, and mount forms in the
     host modal. Avoid broad button/input CSS that overrides typography, touch
     targets or theme colors. Inspect both dark-mode contrast and narrow layouts.
+
+19. **Treat a Play version code as spent once its bundle has been uploaded.**
+    Play can refuse a repeat with "Version code N has already been used" even
+    when the release shows no bundle. Raise `versionCode` in
+    `apps/android/android/app/build.gradle` before building a replacement, put
+    it in the signed file's name, and check `minSdkVersion` and `versionCode`
+    inside the built `.aab`: editing Gradle does not change an existing bundle.
